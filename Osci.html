@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <style>
+        body { margin: 0; background: #0c0c0d; color: #d1d1d1; font-family: sans-serif; overflow: hidden; display: flex; }
+        canvas { position: absolute; top: 0; left: 0; z-index: 1; touch-action: none; width: 100%; height: 100%; }
+        
+        /* Sidebar with Toggle */
+        #sidebar { 
+            position: absolute; right: 0; top: 0; z-index: 10; width: 230px; height: 100vh;
+            background: rgba(40, 41, 43, 0.96); border-left: 1px solid #111;
+            transition: transform 0.3s ease; padding: 5px; box-sizing: border-box;
+        }
+        #sidebar.hidden { transform: translateX(230px); }
+
+        .toggle-btn { 
+            position: absolute; left: -40px; top: 10px; width: 40px; height: 40px; 
+            background: #4b4c4e; color: white; border: 1px solid #222; 
+            border-radius: 5px 0 0 5px; font-size: 20px; cursor: pointer; z-index: 11;
+        }
+
+        .section { background: #333; margin-bottom: 6px; border-radius: 2px; border: 1px solid #444; }
+        .section-head { background: #4b4c4e; padding: 4px 10px; font-size: 11px; font-weight: bold; color: #eee; }
+        
+        .row { display: flex; align-items: center; padding: 8px 10px; font-size: 10px; border-bottom: 1px solid #2a2a2a; }
+        .label { width: 90px; color: #bbb; }
+        input[type="range"] { flex-grow: 1; accent-color: #ff4500; height: 18px; }
+        .val { background: #000; width: 45px; text-align: center; margin-left: 8px; padding: 2px; border-radius: 2px; color: #0f0; }
+        
+        #startBtn { position: absolute; bottom: 20px; left: 20px; z-index: 20; padding: 18px 30px; background: #ff4500; border: none; color: white; font-weight: bold; border-radius: 5px; box-shadow: 0 0 30px rgba(255,69,0,0.4); }
+    </style>
+</head>
+<body>
+
+    <canvas id="canvas"></canvas>
+    <button id="startBtn">POWER ON</button>
+
+    <div id="sidebar">
+        <button class="toggle-btn" onclick="toggleMenu()">☰</button>
+        
+        <div class="section">
+            <div class="section-head">Line Colour</div>
+            <div class="row"><span class="label">Line Hue</span><input type="range" class="slider" id="hue" min="20" max="360" value="20"><span class="val">20</span></div>
+            <div class="row"><span class="label">Intensity</span><input type="range" class="slider" id="intensity" min="1" max="40" value="15"><span class="val">15.0</span></div>
+        </div>
+
+        <div class="section">
+            <div class="section-head">Auto Movement</div>
+            <div class="row"><span class="label">Spin Speed</span><input type="range" class="slider" id="speed" min="0" max="100" value="20"><span class="val">0.20</span></div>
+        </div>
+
+        <div class="section">
+            <div class="section-head">Light Effects</div>
+            <div class="row"><span class="label">Persistence</span><input type="range" class="slider" id="persist" min="0" max="98" value="85"><span class="val">0.85</span></div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const startBtn = document.getElementById('startBtn');
+        const sliders = document.querySelectorAll('.slider');
+        
+        let audioCtx, oscX, oscY, gainNode;
+        let started = false;
+        let rotationX = 0, rotationY = 0;
+        let autoTime = 0;
+
+        function toggleMenu() {
+            document.getElementById('sidebar').classList.toggle('hidden');
+        }
+
+        // Update Labels
+        sliders.forEach(s => {
+            s.addEventListener('input', (e) => {
+                let displayVal = e.target.value;
+                if(e.target.id === 'persist' || e.target.id === 'speed') displayVal = (e.target.value / 100).toFixed(2);
+                e.target.nextElementSibling.innerText = displayVal;
+            });
+        });
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.onresize = resize;
+        resize();
+
+        function draw() {
+            const p = document.getElementById('persist').value / 100;
+            ctx.fillStyle = `rgba(0, 0, 0, ${1 - p})`;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Center drawing (Check if menu is hidden to center perfectly)
+            const isHidden = document.getElementById('sidebar').classList.contains('hidden');
+            const cx = isHidden ? window.innerWidth / 2 : (window.innerWidth - 230) / 2;
+            const cy = window.innerHeight / 2;
+
+            const h = document.getElementById('hue').value;
+            const glow = document.getElementById('intensity').value;
+            const speed = document.getElementById('speed').value / 100;
+
+            autoTime += speed; // This makes it move automatically
+
+            ctx.beginPath();
+            ctx.strokeStyle = `hsl(${h}, 100%, 65%)`;
+            ctx.lineWidth = 1.5;
+            ctx.shadowBlur = glow;
+            ctx.shadowColor = `hsl(${h}, 100%, 50%)`;
+
+            for (let i = 0; i < 150; i++) {
+                let t = i * 0.1;
+                // Base 3D Coordinates
+                let x3d = Math.sin(t + autoTime) * 150;
+                let y3d = Math.cos(t * 0.5 + autoTime * 0.7) * 150;
+                let z3d = Math.sin(t * 0.3) * 150;
+
+                if (i === 0) ctx.moveTo(cx + x3d, cy + y3d);
+                else ctx.lineTo(cx + x3d, cy + y3d);
+            }
+            ctx.stroke();
+
+            if (started) {
+                const pitch = 50 + (h * 1.5); 
+                oscX.frequency.setTargetAtTime(pitch, audioCtx.currentTime, 0.05);
+                oscY.frequency.setTargetAtTime(pitch + 1, audioCtx.currentTime, 0.05);
+            }
+            requestAnimationFrame(draw);
+        }
+
+        startBtn.onclick = () => {
+            if(!started) {
+                audioCtx = new AudioContext();
+                oscX = audioCtx.createOscillator(); oscY = audioCtx.createOscillator();
+                gainNode = audioCtx.createGain();
+                oscX.type = 'sawtooth'; oscY.type = 'sawtooth';
+                gainNode.gain.value = 0.04;
+                oscX.connect(gainNode); oscY.connect(gainNode);
+                gainNode.connect(audioCtx.destination);
+                oscX.start(); oscY.start();
+                started = true; startBtn.style.display = 'none';
+            }
+        };
+
+        draw();
+    </script>
+</body>
+</html>
